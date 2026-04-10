@@ -1,0 +1,6 @@
+vendor/
+node_modules/
+/data/
+*.db
+.env
+public/css/app.css

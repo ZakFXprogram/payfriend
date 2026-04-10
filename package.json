@@ -1,0 +1,11 @@
+{
+  "name": "payfriend",
+  "version": "1.0.0",
+  "scripts": {
+    "build:css": "npx tailwindcss -i ./public/css/input.css -o ./public/css/app.css --minify",
+    "watch:css": "npx tailwindcss -i ./public/css/input.css -o ./public/css/app.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4"
+  }
+}

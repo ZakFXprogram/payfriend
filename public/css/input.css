@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    body {
+        @apply bg-gray-50 text-gray-900 antialiased;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* iOS safe areas */
+    .safe-top { padding-top: env(safe-area-inset-top); }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+@layer components {
+    .btn {
+        @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm transition-all duration-200 active:scale-95 select-none;
+    }
+    .btn-primary {
+        @apply btn bg-primary-500 text-white hover:bg-primary-600 shadow-lg shadow-primary-500/25;
+    }
+    .btn-secondary {
+        @apply btn bg-gray-100 text-gray-700 hover:bg-gray-200;
+    }
+    .btn-danger {
+        @apply btn bg-red-500 text-white hover:bg-red-600 shadow-lg shadow-red-500/25;
+    }
+    .btn-sm {
+        @apply px-3 py-1.5 text-xs rounded-lg;
+    }
+    .btn-ghost {
+        @apply btn bg-transparent text-gray-600 hover:bg-gray-100;
+    }
+    .card {
+        @apply bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden;
+    }
+    .input {
+        @apply w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm
+               focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500
+               transition-all duration-200 placeholder:text-gray-400;
+    }
+    .label {
+        @apply block text-sm font-medium text-gray-700 mb-1.5;
+    }
+    .badge {
+        @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+    }
+    .avatar {
+        @apply w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0;
+    }
+    .avatar-sm {
+        @apply w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs flex-shrink-0;
+    }
+    .page-title {
+        @apply text-2xl font-bold text-gray-900;
+    }
+    .section-title {
+        @apply text-lg font-semibold text-gray-900 mb-3;
+    }
+    .empty-state {
+        @apply text-center py-12 text-gray-400;
+    }
+    .nav-item {
+        @apply flex flex-col items-center gap-0.5 text-xs transition-colors duration-200;
+    }
+    .nav-item.active {
+        @apply text-primary-500;
+    }
+    .nav-item:not(.active) {
+        @apply text-gray-400;
+    }
+}
