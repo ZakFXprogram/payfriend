@@ -1,12 +1,15 @@
 FROM php:8.3-cli
 
-# Install extensions
+# Install system dependencies
 RUN apt-get update && apt-get install -y \
-    libpng-dev libfreetype6-dev libjpeg62-turbo-dev \
-    libsqlite3-dev unzip git \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install pdo_sqlite sqlite3 gd mbstring \
+    libsqlite3-dev \
+    unzip \
+    git \
+    curl \
     && rm -rf /var/lib/apt/lists/*
+
+# Install PHP extensions (pdo_sqlite only — mbstring is built-in)
+RUN docker-php-ext-install pdo_sqlite
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
@@ -18,22 +21,18 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
 
 WORKDIR /app
 
-# Copy project
+# Install PHP dependencies
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --optimize-autoloader --no-interaction
 
+# Install Node dependencies & build CSS
 COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-
-# Build Tailwind CSS
 RUN npx tailwindcss -i ./public/css/input.css -o ./public/css/app.css --minify
 
-# Generate icons if not present
-RUN php generate-icons.php || true
-
-# Create data directory
+# Create data directory (will be overridden by Railway Volume)
 RUN mkdir -p /app/data
 
 EXPOSE 8080
