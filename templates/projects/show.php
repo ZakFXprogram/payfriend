@@ -1,9 +1,23 @@
 <!-- Project Detail -->
-<div class="max-w-lg mx-auto px-4 pt-6">
-    <a href="/dashboard" class="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 mb-4 text-sm">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
-        Mes projets
-    </a>
+<div class="max-w-lg mx-auto px-4 pt-6" id="project-container" data-project-id="<?= $project['id'] ?>">
+    <div class="flex items-center justify-between mb-4">
+        <a href="/dashboard" class="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 text-sm">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+            Mes projets
+        </a>
+        <button onclick="window.location.reload()" class="w-9 h-9 bg-gray-100 rounded-xl flex items-center justify-center hover:bg-gray-200 transition-colors" title="Rafraîchir">
+            <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </button>
+    </div>
+
+    <!-- Auto-refresh banner -->
+    <div id="update-banner" class="hidden mb-4 p-3 bg-primary-50 border border-primary-200 rounded-xl flex items-center justify-between cursor-pointer" onclick="window.location.reload()">
+        <div class="flex items-center gap-2">
+            <span class="text-lg">🔔</span>
+            <p class="text-sm font-medium text-primary-700">Nouvelles dépenses détectées !</p>
+        </div>
+        <span class="text-xs font-semibold text-primary-500">Rafraîchir</span>
+    </div>
 
     <!-- Project Header -->
     <div class="card p-5 mb-4 bg-gradient-to-br from-primary-500 to-primary-600 text-white border-0">
@@ -55,17 +69,63 @@
         </div>
     </div>
 
+    <!-- Pending Debt Settlements -->
+    <?php if (!empty($pendingSettlements)): ?>
+    <div class="card p-4 mb-4">
+        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">⏳ Règlements en attente</h3>
+        <div class="space-y-3">
+            <?php foreach ($pendingSettlements as $ps): ?>
+            <div class="p-3 bg-yellow-50 rounded-xl border border-yellow-200">
+                <div class="flex items-center gap-2 mb-2">
+                    <div class="avatar-sm" style="background-color: <?= $ps['from_color'] ?>">
+                        <?= strtoupper(mb_substr($ps['from_username'], 0, 1)) ?>
+                    </div>
+                    <p class="text-sm flex-1">
+                        <span class="font-bold"><?= htmlspecialchars($ps['from_username']) ?></span>
+                        <span class="text-gray-500">a remboursé</span>
+                        <span class="font-bold text-primary-600"><?= number_format($ps['amount'], 2, ',', ' ') ?> €</span>
+                        <span class="text-gray-500">à</span>
+                        <span class="font-bold"><?= htmlspecialchars($ps['to_username']) ?></span>
+                    </p>
+                    <div class="avatar-sm" style="background-color: <?= $ps['to_color'] ?>">
+                        <?= strtoupper(mb_substr($ps['to_username'], 0, 1)) ?>
+                    </div>
+                </div>
+                <?php if ($ps['to_user_id'] == $user['id']): ?>
+                <div class="flex gap-2 mt-2">
+                    <form method="POST" action="/settlements/<?= $ps['id'] ?>/confirm" class="flex-1">
+                        <button type="submit" class="w-full py-2 bg-green-500 text-white text-sm font-semibold rounded-xl hover:bg-green-600 transition-colors">✅ Confirmer</button>
+                    </form>
+                    <form method="POST" action="/settlements/<?= $ps['id'] ?>/reject" class="flex-1">
+                        <button type="submit" class="w-full py-2 bg-red-500 text-white text-sm font-semibold rounded-xl hover:bg-red-600 transition-colors">❌ Refuser</button>
+                    </form>
+                </div>
+                <?php else: ?>
+                <p class="text-xs text-yellow-600 mt-1">⏳ En attente de validation par <?= htmlspecialchars($ps['to_username']) ?></p>
+                <?php endif; ?>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- Settlements (Qui doit combien à qui) -->
     <?php if (!empty($settlements)): ?>
     <div class="card p-4 mb-4">
-        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">💸 Remboursements simplifiés</h3>
-        <div class="space-y-3">
-            <?php foreach ($settlements as $s): ?>
+        <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">💸 Remboursements simplifiés</h3>
+            <button id="filter-my-debts" onclick="toggleMyDebts()" class="text-xs font-semibold px-3 py-1 rounded-full bg-gray-100 text-gray-600 hover:bg-primary-100 hover:text-primary-600 transition-colors">
+                Mes dûs
+            </button>
+        </div>
+        <div class="space-y-3" id="settlements-list">
+            <?php foreach ($settlements as $i => $s): ?>
             <?php
                 $fromUser = $memberMap[$s['from']] ?? ['username' => '?', 'avatar_color' => '#999'];
                 $toUser = $memberMap[$s['to']] ?? ['username' => '?', 'avatar_color' => '#999'];
             ?>
-            <div class="flex items-center gap-2 p-3 bg-amber-50 rounded-xl border border-amber-100">
+            <div class="settlement-item flex items-center gap-2 p-3 bg-amber-50 rounded-xl border border-amber-100 <?= $i >= 3 ? 'hidden-settlement' : '' ?>"
+                 data-from="<?= $s['from'] ?>" data-to="<?= $s['to'] ?>" style="<?= $i >= 3 ? 'display:none;' : '' ?>">
                 <div class="avatar-sm" style="background-color: <?= $fromUser['avatar_color'] ?>">
                     <?= strtoupper(mb_substr($fromUser['username'], 0, 1)) ?>
                 </div>
@@ -78,12 +138,27 @@
                         <span class="font-bold text-gray-900"><?= htmlspecialchars($toUser['username']) ?></span>
                     </p>
                 </div>
-                <div class="avatar-sm" style="background-color: <?= $toUser['avatar_color'] ?>">
+                <?php if ($s['from'] == $user['id']): ?>
+                <form method="POST" action="/projects/<?= $project['id'] ?>/settle" class="flex-shrink-0">
+                    <input type="hidden" name="to_user_id" value="<?= $s['to'] ?>">
+                    <input type="hidden" name="amount" value="<?= $s['amount'] ?>">
+                    <button type="submit" onclick="return confirm('Marquer comme remboursé ?')" class="px-3 py-1.5 bg-green-500 text-white text-xs font-semibold rounded-lg hover:bg-green-600 transition-colors">
+                        Régler
+                    </button>
+                </form>
+                <?php else: ?>
+                <div class="avatar-sm flex-shrink-0" style="background-color: <?= $toUser['avatar_color'] ?>">
                     <?= strtoupper(mb_substr($toUser['username'], 0, 1)) ?>
                 </div>
+                <?php endif; ?>
             </div>
             <?php endforeach; ?>
         </div>
+        <?php if (count($settlements) > 3): ?>
+        <button id="show-more-settlements" onclick="toggleAllSettlements()" class="mt-3 w-full py-2 text-sm font-semibold text-primary-600 bg-primary-50 rounded-xl hover:bg-primary-100 transition-colors">
+            Voir plus (<?= count($settlements) - 3 ?> restants)
+        </button>
+        <?php endif; ?>
     </div>
     <?php elseif (!empty($expenses)): ?>
     <div class="card p-4 mb-4">
@@ -115,7 +190,7 @@
         <?php else: ?>
         <div class="space-y-2">
             <?php foreach ($expenses as $expense): ?>
-            <div class="card p-4">
+            <a href="/expenses/<?= $expense['id'] ?>" class="card p-4 block hover:shadow-md transition-shadow">
                 <div class="flex items-start gap-3">
                     <div class="avatar-sm flex-shrink-0" style="background-color: <?= $expense['paid_by_color'] ?>">
                         <?= strtoupper(mb_substr($expense['paid_by_name'], 0, 1)) ?>
@@ -134,18 +209,93 @@
                             </div>
                         </div>
                     </div>
-                    <?php if ($isAdmin || $expense['paid_by'] == $user['id']): ?>
-                    <form method="POST" action="/expenses/<?= $expense['id'] ?>/delete"
-                          onsubmit="return confirm('Supprimer cette dépense ?')">
-                        <button class="text-gray-300 hover:text-red-500 transition-colors p-1">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                        </button>
-                    </form>
-                    <?php endif; ?>
+                    <svg class="w-5 h-5 text-gray-300 flex-shrink-0 mt-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                 </div>
-            </div>
+            </a>
             <?php endforeach; ?>
         </div>
         <?php endif; ?>
     </div>
+
+    <!-- PDF Export -->
+    <?php if (!empty($expenses)): ?>
+    <div class="mb-8">
+        <a href="/projects/<?= $project['id'] ?>/pdf" class="btn-secondary w-full py-4 text-base rounded-2xl flex items-center justify-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            Télécharger le récap PDF
+        </a>
+    </div>
+    <?php endif; ?>
 </div>
+
+<script>
+// Toggle show all settlements
+let allVisible = false;
+function toggleAllSettlements() {
+    allVisible = !allVisible;
+    document.querySelectorAll('.hidden-settlement').forEach(el => {
+        el.style.display = allVisible ? 'flex' : 'none';
+    });
+    const btn = document.getElementById('show-more-settlements');
+    if (btn) btn.textContent = allVisible ? 'Voir moins' : 'Voir plus (<?= count($settlements) - 3 ?> restants)';
+}
+
+// Filter "Mes dûs"
+let myDebtsActive = false;
+const currentUserId = <?= json_encode($user['id']) ?>;
+function toggleMyDebts() {
+    myDebtsActive = !myDebtsActive;
+    const btn = document.getElementById('filter-my-debts');
+    const items = document.querySelectorAll('.settlement-item');
+
+    if (myDebtsActive) {
+        btn.classList.add('bg-primary-500', 'text-white');
+        btn.classList.remove('bg-gray-100', 'text-gray-600');
+        items.forEach(el => {
+            const from = el.dataset.from;
+            const to = el.dataset.to;
+            if (from == currentUserId || to == currentUserId) {
+                el.style.display = 'flex';
+                el.classList.remove('hidden-settlement');
+            } else {
+                el.style.display = 'none';
+            }
+        });
+        const showMore = document.getElementById('show-more-settlements');
+        if (showMore) showMore.style.display = 'none';
+    } else {
+        btn.classList.remove('bg-primary-500', 'text-white');
+        btn.classList.add('bg-gray-100', 'text-gray-600');
+        items.forEach((el, i) => {
+            if (i < 3) {
+                el.style.display = 'flex';
+            } else {
+                el.style.display = allVisible ? 'flex' : 'none';
+                el.classList.add('hidden-settlement');
+            }
+        });
+        const showMore = document.getElementById('show-more-settlements');
+        if (showMore) showMore.style.display = 'block';
+    }
+}
+
+// Auto-refresh polling (every 30s)
+(function() {
+    const container = document.getElementById('project-container');
+    if (!container) return;
+    const projectId = container.dataset.projectId;
+    let lastCount = <?= json_encode(count($expenses)) ?>;
+    let lastAt = <?= json_encode(!empty($expenses) ? $expenses[0]['created_at'] : '') ?>;
+
+    setInterval(async () => {
+        try {
+            const res = await fetch('/projects/' + projectId + '/check-updates');
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.expense_count !== lastCount || (data.last_expense_at && data.last_expense_at !== lastAt)) {
+                document.getElementById('update-banner').classList.remove('hidden');
+            }
+        } catch(e) {}
+    }, 30000);
+})();
+</script>

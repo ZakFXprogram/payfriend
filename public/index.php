@@ -500,9 +500,23 @@ $app->get('/projects/{id}', function (Request $request, Response $response, arra
     $totalExpenses = array_sum(array_column($expenses, 'amount'));
     $isAdmin = (bool) $membership['is_admin'];
 
+    // Pending debt settlements
+    $stmt = $db->prepare('
+        SELECT ds.*, 
+            uf.username as from_username, uf.avatar_color as from_color,
+            ut.username as to_username, ut.avatar_color as to_color
+        FROM debt_settlements ds
+        JOIN users uf ON uf.id = ds.from_user_id
+        JOIN users ut ON ut.id = ds.to_user_id
+        WHERE ds.project_id = ? AND ds.status = ?
+        ORDER BY ds.created_at DESC
+    ');
+    $stmt->execute([$projectId, 'pending']);
+    $pendingSettlements = $stmt->fetchAll();
+
     $html = render('projects/show', compact(
         'project', 'members', 'expenses', 'settlements',
-        'memberMap', 'totalExpenses', 'isAdmin', 'membership'
+        'memberMap', 'totalExpenses', 'isAdmin', 'membership', 'pendingSettlements'
     ));
     $response->getBody()->write($html);
     return $response;
@@ -769,6 +783,419 @@ $app->post('/expenses/{id}/delete', function (Request $request, Response $respon
 
     flash('success', 'Dépense supprimée.');
     return $response->withHeader('Location', "/projects/$projectId")->withStatus(302);
+});
+
+// --- EXPENSE DETAIL ---
+$app->get('/expenses/{id}', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $expenseId = (int) $args['id'];
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('
+        SELECT e.*, u.username as paid_by_name, u.avatar_color as paid_by_color
+        FROM expenses e JOIN users u ON u.id = e.paid_by
+        WHERE e.id = ?
+    ');
+    $stmt->execute([$expenseId]);
+    $expense = $stmt->fetch();
+    if (!$expense) {
+        flash('error', 'Dépense introuvable.');
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $projectId = $expense['project_id'];
+    $stmt = $db->prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?');
+    $stmt->execute([$projectId, $user['id']]);
+    $membership = $stmt->fetch();
+    if (!$membership) {
+        flash('error', "Tu n'as pas accès à ce projet.");
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $stmt = $db->prepare('SELECT * FROM projects WHERE id = ?');
+    $stmt->execute([$projectId]);
+    $project = $stmt->fetch();
+
+    $stmt = $db->prepare('
+        SELECT es.amount, u.id as user_id, u.username, u.avatar_color
+        FROM expense_splits es JOIN users u ON u.id = es.user_id
+        WHERE es.expense_id = ?
+    ');
+    $stmt->execute([$expenseId]);
+    $splits = $stmt->fetchAll();
+
+    $isAdmin = (bool) $membership['is_admin'];
+    $canEdit = $isAdmin || $expense['paid_by'] == $user['id'];
+
+    $html = render('expenses/show', compact('expense', 'project', 'splits', 'isAdmin', 'canEdit'));
+    $response->getBody()->write($html);
+    return $response;
+});
+
+// --- EXPENSE EDIT ---
+$app->get('/expenses/{id}/edit', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $expenseId = (int) $args['id'];
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('SELECT * FROM expenses WHERE id = ?');
+    $stmt->execute([$expenseId]);
+    $expense = $stmt->fetch();
+    if (!$expense) {
+        flash('error', 'Dépense introuvable.');
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $projectId = $expense['project_id'];
+    $stmt = $db->prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?');
+    $stmt->execute([$projectId, $user['id']]);
+    $membership = $stmt->fetch();
+    if (!$membership) {
+        flash('error', "Tu n'as pas accès à ce projet.");
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    if (!$membership['is_admin'] && $expense['paid_by'] != $user['id']) {
+        flash('error', 'Action non autorisée.');
+        return $response->withHeader('Location', "/projects/$projectId")->withStatus(302);
+    }
+
+    $stmt = $db->prepare('SELECT * FROM projects WHERE id = ?');
+    $stmt->execute([$projectId]);
+    $project = $stmt->fetch();
+
+    $stmt = $db->prepare('
+        SELECT u.id, u.username, u.avatar_color
+        FROM project_members pm JOIN users u ON u.id = pm.user_id
+        WHERE pm.project_id = ? ORDER BY u.username
+    ');
+    $stmt->execute([$projectId]);
+    $members = $stmt->fetchAll();
+
+    $stmt = $db->prepare('SELECT user_id FROM expense_splits WHERE expense_id = ?');
+    $stmt->execute([$expenseId]);
+    $splitUserIds = array_column($stmt->fetchAll(), 'user_id');
+
+    $html = render('expenses/edit', compact('expense', 'project', 'members', 'splitUserIds'));
+    $response->getBody()->write($html);
+    return $response;
+});
+
+$app->post('/expenses/{id}/edit', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $expenseId = (int) $args['id'];
+    $data = $request->getParsedBody();
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('SELECT * FROM expenses WHERE id = ?');
+    $stmt->execute([$expenseId]);
+    $expense = $stmt->fetch();
+    if (!$expense) {
+        flash('error', 'Dépense introuvable.');
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $projectId = $expense['project_id'];
+    $stmt = $db->prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?');
+    $stmt->execute([$projectId, $user['id']]);
+    $membership = $stmt->fetch();
+    if (!$membership || (!$membership['is_admin'] && $expense['paid_by'] != $user['id'])) {
+        flash('error', 'Action non autorisée.');
+        return $response->withHeader('Location', "/projects/$projectId")->withStatus(302);
+    }
+
+    $title = trim($data['title'] ?? '');
+    $amount = floatval($data['amount'] ?? 0);
+    $paidBy = (int) ($data['paid_by'] ?? $expense['paid_by']);
+    $splitAmong = $data['split_among'] ?? [];
+
+    if (empty($title) || $amount <= 0) {
+        flash('error', 'Titre et montant requis.');
+        return $response->withHeader('Location', "/expenses/$expenseId/edit")->withStatus(302);
+    }
+
+    if (empty($splitAmong)) {
+        $stmt = $db->prepare('SELECT user_id FROM project_members WHERE project_id = ?');
+        $stmt->execute([$projectId]);
+        $splitAmong = array_column($stmt->fetchAll(), 'user_id');
+    }
+
+    $splitCount = count($splitAmong);
+    $splitAmount = round($amount / $splitCount, 2);
+
+    $stmt = $db->prepare('UPDATE expenses SET title = ?, amount = ?, paid_by = ? WHERE id = ?');
+    $stmt->execute([$title, $amount, $paidBy, $expenseId]);
+
+    $stmt = $db->prepare('DELETE FROM expense_splits WHERE expense_id = ?');
+    $stmt->execute([$expenseId]);
+
+    foreach ($splitAmong as $memberId) {
+        $stmt = $db->prepare('INSERT INTO expense_splits (expense_id, user_id, amount) VALUES (?, ?, ?)');
+        $stmt->execute([$expenseId, (int)$memberId, $splitAmount]);
+    }
+
+    flash('success', "Dépense modifiée ! ✏️");
+    return $response->withHeader('Location', "/expenses/$expenseId")->withStatus(302);
+});
+
+// --- CHECK UPDATES (auto-refresh) ---
+$app->get('/projects/{id}/check-updates', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $projectId = (int) $args['id'];
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?');
+    $stmt->execute([$projectId, $user['id']]);
+    if (!$stmt->fetch()) {
+        $response->getBody()->write(json_encode(['error' => 'forbidden']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(403);
+    }
+
+    $stmt = $db->prepare('SELECT COUNT(*) as cnt, MAX(created_at) as last_at FROM expenses WHERE project_id = ?');
+    $stmt->execute([$projectId]);
+    $row = $stmt->fetch();
+
+    $payload = json_encode([
+        'expense_count' => (int)$row['cnt'],
+        'last_expense_at' => $row['last_at'] ?? '',
+    ]);
+    $response->getBody()->write($payload);
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+// --- DEBT SETTLEMENT ---
+$app->post('/projects/{id}/settle', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $projectId = (int) $args['id'];
+    $data = $request->getParsedBody();
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?');
+    $stmt->execute([$projectId, $user['id']]);
+    if (!$stmt->fetch()) {
+        flash('error', "Tu n'as pas accès à ce projet.");
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $toUserId = (int) ($data['to_user_id'] ?? 0);
+    $amount = floatval($data['amount'] ?? 0);
+
+    if ($toUserId <= 0 || $amount <= 0) {
+        flash('error', 'Données invalides.');
+        return $response->withHeader('Location', "/projects/$projectId")->withStatus(302);
+    }
+
+    $stmt = $db->prepare('INSERT INTO debt_settlements (project_id, from_user_id, to_user_id, amount) VALUES (?, ?, ?, ?)');
+    $stmt->execute([$projectId, $user['id'], $toUserId, $amount]);
+
+    // Get project name for notification
+    $stmt = $db->prepare('SELECT name FROM projects WHERE id = ?');
+    $stmt->execute([$projectId]);
+    $proj = $stmt->fetch();
+
+    $stmt = $db->prepare('INSERT INTO notifications (user_id, type, message, link) VALUES (?, ?, ?, ?)');
+    $stmt->execute([$toUserId, 'settlement_request', "{$user['username']} dit t'avoir remboursé " . number_format($amount, 2, ',', ' ') . " € sur \"{$proj['name']}\"", "/projects/$projectId"]);
+
+    flash('success', 'Demande de règlement envoyée ! ⏳');
+    return $response->withHeader('Location', "/projects/$projectId")->withStatus(302);
+});
+
+$app->post('/settlements/{id}/confirm', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $settlementId = (int) $args['id'];
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('SELECT * FROM debt_settlements WHERE id = ? AND to_user_id = ? AND status = ?');
+    $stmt->execute([$settlementId, $user['id'], 'pending']);
+    $settlement = $stmt->fetch();
+    if (!$settlement) {
+        flash('error', 'Règlement introuvable ou non autorisé.');
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $stmt = $db->prepare('UPDATE debt_settlements SET status = ? WHERE id = ?');
+    $stmt->execute(['confirmed', $settlementId]);
+
+    $stmt = $db->prepare('SELECT name FROM projects WHERE id = ?');
+    $stmt->execute([$settlement['project_id']]);
+    $proj = $stmt->fetch();
+
+    $stmt = $db->prepare('INSERT INTO notifications (user_id, type, message, link) VALUES (?, ?, ?, ?)');
+    $stmt->execute([$settlement['from_user_id'], 'settlement_confirmed', "{$user['username']} a confirmé ton remboursement sur \"{$proj['name']}\" ✅", "/projects/{$settlement['project_id']}"]);
+
+    flash('success', 'Remboursement confirmé ! ✅');
+    return $response->withHeader('Location', "/projects/{$settlement['project_id']}")->withStatus(302);
+});
+
+$app->post('/settlements/{id}/reject', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $settlementId = (int) $args['id'];
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('SELECT * FROM debt_settlements WHERE id = ? AND to_user_id = ? AND status = ?');
+    $stmt->execute([$settlementId, $user['id'], 'pending']);
+    $settlement = $stmt->fetch();
+    if (!$settlement) {
+        flash('error', 'Règlement introuvable ou non autorisé.');
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $stmt = $db->prepare('UPDATE debt_settlements SET status = ? WHERE id = ?');
+    $stmt->execute(['rejected', $settlementId]);
+
+    $stmt = $db->prepare('SELECT name FROM projects WHERE id = ?');
+    $stmt->execute([$settlement['project_id']]);
+    $proj = $stmt->fetch();
+
+    $stmt = $db->prepare('INSERT INTO notifications (user_id, type, message, link) VALUES (?, ?, ?, ?)');
+    $stmt->execute([$settlement['from_user_id'], 'settlement_rejected', "{$user['username']} a refusé ton remboursement sur \"{$proj['name']}\" ❌", "/projects/{$settlement['project_id']}"]);
+
+    flash('success', 'Remboursement refusé.');
+    return $response->withHeader('Location', "/projects/{$settlement['project_id']}")->withStatus(302);
+});
+
+// --- PDF EXPORT ---
+$app->get('/projects/{id}/pdf', function (Request $request, Response $response, array $args) {
+    $user = requireAuth();
+    $projectId = (int) $args['id'];
+    $db = Database::getInstance();
+
+    $stmt = $db->prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?');
+    $stmt->execute([$projectId, $user['id']]);
+    if (!$stmt->fetch()) {
+        flash('error', "Tu n'as pas accès à ce projet.");
+        return $response->withHeader('Location', '/dashboard')->withStatus(302);
+    }
+
+    $stmt = $db->prepare('SELECT * FROM projects WHERE id = ?');
+    $stmt->execute([$projectId]);
+    $project = $stmt->fetch();
+
+    $stmt = $db->prepare('
+        SELECT u.id, u.username FROM project_members pm
+        JOIN users u ON u.id = pm.user_id WHERE pm.project_id = ?
+    ');
+    $stmt->execute([$projectId]);
+    $members = $stmt->fetchAll();
+    $memberMap = [];
+    foreach ($members as $m) { $memberMap[$m['id']] = $m['username']; }
+
+    $stmt = $db->prepare('
+        SELECT e.*, u.username as paid_by_name FROM expenses e
+        JOIN users u ON u.id = e.paid_by WHERE e.project_id = ? ORDER BY e.created_at ASC
+    ');
+    $stmt->execute([$projectId]);
+    $expenses = $stmt->fetchAll();
+
+    $totalExpenses = array_sum(array_column($expenses, 'amount'));
+
+    $balances = \App\Services\DebtSimplifier::calculateBalances($db, $projectId);
+    $settlements = \App\Services\DebtSimplifier::simplifyDebts($balances);
+
+    // Generate PDF with TCPDF
+    $pdf = new \TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
+    $pdf->SetCreator('PayFriend');
+    $pdf->SetAuthor('PayFriend');
+    $pdf->SetTitle('Récap - ' . $project['name']);
+    $pdf->setPrintHeader(false);
+    $pdf->setPrintFooter(false);
+    $pdf->AddPage();
+
+    // Title
+    $pdf->SetFont('helvetica', 'B', 22);
+    $pdf->SetTextColor(249, 115, 22);
+    $pdf->Cell(0, 15, 'PayFriend', 0, 1, 'C');
+    $pdf->SetFont('helvetica', 'B', 16);
+    $pdf->SetTextColor(30, 30, 30);
+    $pdf->Cell(0, 10, $project['name'], 0, 1, 'C');
+
+    if ($project['description']) {
+        $pdf->SetFont('helvetica', '', 10);
+        $pdf->SetTextColor(120, 120, 120);
+        $pdf->Cell(0, 6, $project['description'], 0, 1, 'C');
+    }
+
+    $pdf->Ln(4);
+    $pdf->SetFont('helvetica', '', 9);
+    $pdf->SetTextColor(120, 120, 120);
+    $pdf->Cell(0, 5, 'Généré le ' . date('d/m/Y à H:i'), 0, 1, 'C');
+    $pdf->Ln(6);
+
+    // Members
+    $pdf->SetFont('helvetica', 'B', 12);
+    $pdf->SetTextColor(30, 30, 30);
+    $pdf->Cell(0, 8, 'Membres (' . count($members) . ')', 0, 1);
+    $pdf->SetFont('helvetica', '', 10);
+    $pdf->Cell(0, 6, implode(', ', array_column($members, 'username')), 0, 1);
+    $pdf->Ln(4);
+
+    // Summary
+    $pdf->SetFont('helvetica', 'B', 12);
+    $pdf->Cell(0, 8, 'Résumé', 0, 1);
+    $pdf->SetFont('helvetica', '', 10);
+    $pdf->Cell(0, 6, 'Total des dépenses : ' . number_format($totalExpenses, 2, ',', ' ') . ' ' . $project['currency'], 0, 1);
+    $pdf->Cell(0, 6, 'Nombre de dépenses : ' . count($expenses), 0, 1);
+    if (count($members) > 0) {
+        $pdf->Cell(0, 6, 'Moyenne par personne : ' . number_format($totalExpenses / count($members), 2, ',', ' ') . ' ' . $project['currency'], 0, 1);
+    }
+    $pdf->Ln(4);
+
+    // Expenses table
+    $pdf->SetFont('helvetica', 'B', 12);
+    $pdf->Cell(0, 8, 'Détail des dépenses', 0, 1);
+
+    $pdf->SetFont('helvetica', 'B', 9);
+    $pdf->SetFillColor(249, 115, 22);
+    $pdf->SetTextColor(255, 255, 255);
+    $pdf->Cell(60, 7, 'Titre', 1, 0, 'L', true);
+    $pdf->Cell(35, 7, 'Payé par', 1, 0, 'L', true);
+    $pdf->Cell(30, 7, 'Montant', 1, 0, 'R', true);
+    $pdf->Cell(25, 7, 'Date', 1, 0, 'C', true);
+    $pdf->Cell(40, 7, 'Réparti entre', 1, 1, 'L', true);
+
+    $pdf->SetFont('helvetica', '', 9);
+    $pdf->SetTextColor(30, 30, 30);
+    $fill = false;
+    foreach ($expenses as $exp) {
+        if ($fill) { $pdf->SetFillColor(255, 247, 237); } else { $pdf->SetFillColor(255, 255, 255); }
+
+        $stmt2 = $db->prepare('SELECT user_id FROM expense_splits WHERE expense_id = ?');
+        $stmt2->execute([$exp['id']]);
+        $splitIds = array_column($stmt2->fetchAll(), 'user_id');
+        $splitNames = array_map(fn($id) => $memberMap[$id] ?? '?', $splitIds);
+
+        $pdf->Cell(60, 6, mb_substr($exp['title'], 0, 30), 1, 0, 'L', true);
+        $pdf->Cell(35, 6, $exp['paid_by_name'], 1, 0, 'L', true);
+        $pdf->Cell(30, 6, number_format($exp['amount'], 2, ',', ' ') . ' ' . $project['currency'], 1, 0, 'R', true);
+        $pdf->Cell(25, 6, date('d/m/Y', strtotime($exp['created_at'])), 1, 0, 'C', true);
+        $pdf->Cell(40, 6, mb_substr(implode(', ', $splitNames), 0, 22), 1, 1, 'L', true);
+        $fill = !$fill;
+    }
+    $pdf->Ln(4);
+
+    // Settlements
+    $pdf->SetFont('helvetica', 'B', 12);
+    $pdf->Cell(0, 8, 'Remboursements simplifiés', 0, 1);
+
+    if (empty($settlements)) {
+        $pdf->SetFont('helvetica', 'I', 10);
+        $pdf->Cell(0, 6, 'Tout est équilibré, aucun remboursement nécessaire.', 0, 1);
+    } else {
+        $pdf->SetFont('helvetica', '', 10);
+        foreach ($settlements as $s) {
+            $fromName = $memberMap[$s['from']] ?? '?';
+            $toName = $memberMap[$s['to']] ?? '?';
+            $pdf->Cell(0, 6, $fromName . ' doit ' . number_format($s['amount'], 2, ',', ' ') . ' ' . $project['currency'] . ' à ' . $toName, 0, 1);
+        }
+    }
+
+    $pdfContent = $pdf->Output('', 'S');
+    $filename = 'PayFriend_' . preg_replace('/[^a-zA-Z0-9_-]/', '_', $project['name']) . '_' . date('Ymd') . '.pdf';
+
+    $response->getBody()->write($pdfContent);
+    return $response
+        ->withHeader('Content-Type', 'application/pdf')
+        ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"');
 });
 
 // Run app

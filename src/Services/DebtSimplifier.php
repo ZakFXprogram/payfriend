@@ -49,6 +49,20 @@ class DebtSimplifier
             }
         }
 
+        // Subtract confirmed settlements
+        $stmt = $db->prepare('SELECT from_user_id, to_user_id, amount FROM debt_settlements WHERE project_id = ? AND status = ?');
+        $stmt->execute([$projectId, 'confirmed']);
+        $confirmedSettlements = $stmt->fetchAll();
+
+        foreach ($confirmedSettlements as $s) {
+            if (isset($balances[$s['from_user_id']])) {
+                $balances[$s['from_user_id']] += $s['amount'];
+            }
+            if (isset($balances[$s['to_user_id']])) {
+                $balances[$s['to_user_id']] -= $s['amount'];
+            }
+        }
+
         return $balances;
     }
 
