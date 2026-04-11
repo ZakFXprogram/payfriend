@@ -74,7 +74,9 @@
         <?php if (empty($friends)): ?>
         <div class="card p-8">
             <div class="empty-state">
-                <div class="text-5xl mb-4">🤝</div>
+                <div class="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8 text-blue-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </div>
                 <p class="font-semibold text-gray-600 mb-2">Pas encore d'amis</p>
                 <p class="text-sm text-gray-400 mb-4">Cherche des utilisateurs pour les ajouter en amis</p>
                 <a href="/friends/search" class="btn-primary btn-sm">Chercher des amis</a>

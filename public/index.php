@@ -134,7 +134,7 @@ $app->post('/register', function (Request $request, Response $response) {
     $stmt->execute([$username, $hash, $color]);
 
     $userId = $db->lastInsertId();
-    $_SESSION['user'] = ['id' => $userId, 'username' => $username, 'avatar_color' => $color];
+    $_SESSION['user'] = ['id' => $userId, 'username' => $username, 'avatar_color' => $color, 'profile_photo' => null, 'birthdate' => null];
 
     flash('success', "Bienvenue $username ! 🎉");
     return $response->withHeader('Location', '/dashboard')->withStatus(302);
@@ -164,7 +164,9 @@ $app->post('/login', function (Request $request, Response $response) {
     $_SESSION['user'] = [
         'id' => $user['id'],
         'username' => $user['username'],
-        'avatar_color' => $user['avatar_color']
+        'avatar_color' => $user['avatar_color'],
+        'profile_photo' => $user['profile_photo'] ?? null,
+        'birthdate' => $user['birthdate'] ?? null,
     ];
 
     flash('success', "Content de te revoir, {$user['username']} ! 👋");
@@ -207,7 +209,10 @@ $app->get('/dashboard', function (Request $request, Response $response) {
     $stmt->execute([$user['id'], $user['id'], 'accepted']);
     $friendsCount = $stmt->fetch()['count'];
 
-    $html = render('dashboard', compact('projects', 'pendingRequests', 'friendsCount'));
+    // Calculate user's debt totals across all projects
+    $debtTotals = \App\Services\DebtSimplifier::calculateUserTotals($db, $user['id']);
+
+    $html = render('dashboard', compact('projects', 'pendingRequests', 'friendsCount', 'debtTotals'));
     $response->getBody()->write($html);
     return $response;
 });
@@ -487,9 +492,8 @@ $app->get('/projects/{id}', function (Request $request, Response $response, arra
     $stmt->execute([$projectId]);
     $expenses = $stmt->fetchAll();
 
-    // Calculate balances using DebtSimplifier
-    $balances = \App\Services\DebtSimplifier::calculateBalances($db, $projectId);
-    $settlements = \App\Services\DebtSimplifier::simplifyDebts($balances);
+    // Calculate pairwise debts
+    $settlements = \App\Services\DebtSimplifier::calculatePairwiseDebts($db, $projectId);
 
     // Map user IDs to names
     $memberMap = [];
@@ -1089,8 +1093,7 @@ $app->get('/projects/{id}/pdf', function (Request $request, Response $response, 
 
     $totalExpenses = array_sum(array_column($expenses, 'amount'));
 
-    $balances = \App\Services\DebtSimplifier::calculateBalances($db, $projectId);
-    $settlements = \App\Services\DebtSimplifier::simplifyDebts($balances);
+    $settlements = \App\Services\DebtSimplifier::calculatePairwiseDebts($db, $projectId);
 
     // Generate PDF with TCPDF
     $pdf = new \TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
@@ -1196,6 +1199,122 @@ $app->get('/projects/{id}/pdf', function (Request $request, Response $response, 
     return $response
         ->withHeader('Content-Type', 'application/pdf')
         ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"');
+});
+
+// --- PROFILE ---
+$app->get('/profile', function (Request $request, Response $response) {
+    $user = requireAuth();
+    $db = Database::getInstance();
+
+    // Get fresh user data
+    $stmt = $db->prepare('SELECT * FROM users WHERE id = ?');
+    $stmt->execute([$user['id']]);
+    $profile = $stmt->fetch();
+
+    $html = render('profile', compact('profile'));
+    $response->getBody()->write($html);
+    return $response;
+});
+
+$app->post('/profile', function (Request $request, Response $response) {
+    $user = requireAuth();
+    $data = $request->getParsedBody();
+    $db = Database::getInstance();
+
+    $username = trim($data['username'] ?? '');
+    $birthdate = trim($data['birthdate'] ?? '');
+
+    if (strlen($username) < 3 || strlen($username) > 30) {
+        flash('error', 'Le pseudo doit faire entre 3 et 30 caractères.');
+        return $response->withHeader('Location', '/profile')->withStatus(302);
+    }
+
+    if (!preg_match('/^[a-zA-Z0-9_]+$/', $username)) {
+        flash('error', 'Le pseudo ne peut contenir que lettres, chiffres et underscores.');
+        return $response->withHeader('Location', '/profile')->withStatus(302);
+    }
+
+    // Check username isn't taken by someone else
+    $stmt = $db->prepare('SELECT id FROM users WHERE username = ? AND id != ?');
+    $stmt->execute([$username, $user['id']]);
+    if ($stmt->fetch()) {
+        flash('error', 'Ce pseudo est déjà pris.');
+        return $response->withHeader('Location', '/profile')->withStatus(302);
+    }
+
+    // Validate birthdate
+    $birthdateValue = null;
+    if (!empty($birthdate)) {
+        $d = \DateTime::createFromFormat('Y-m-d', $birthdate);
+        if ($d && $d->format('Y-m-d') === $birthdate) {
+            $birthdateValue = $birthdate;
+        }
+    }
+
+    // Handle photo upload
+    $uploadedFiles = $request->getUploadedFiles();
+    $photoPath = null;
+    if (isset($uploadedFiles['profile_photo']) && $uploadedFiles['profile_photo']->getError() === UPLOAD_ERR_OK) {
+        $file = $uploadedFiles['profile_photo'];
+        $size = $file->getSize();
+        if ($size > 2 * 1024 * 1024) {
+            flash('error', 'La photo ne doit pas dépasser 2 Mo.');
+            return $response->withHeader('Location', '/profile')->withStatus(302);
+        }
+
+        $mimeType = $file->getClientMediaType();
+        $allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!in_array($mimeType, $allowedTypes)) {
+            flash('error', 'Format accepté : JPEG, PNG ou WebP.');
+            return $response->withHeader('Location', '/profile')->withStatus(302);
+        }
+
+        $ext = match($mimeType) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            default => 'jpg',
+        };
+
+        $uploadDir = __DIR__ . '/uploads/avatars';
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+
+        $filename = $user['id'] . '_' . time() . '.' . $ext;
+        $file->moveTo($uploadDir . '/' . $filename);
+        $photoPath = '/uploads/avatars/' . $filename;
+
+        // Delete old photo
+        $stmt = $db->prepare('SELECT profile_photo FROM users WHERE id = ?');
+        $stmt->execute([$user['id']]);
+        $old = $stmt->fetch();
+        if (!empty($old['profile_photo'])) {
+            $oldFile = __DIR__ . $old['profile_photo'];
+            if (file_exists($oldFile)) {
+                unlink($oldFile);
+            }
+        }
+    }
+
+    // Update database
+    if ($photoPath) {
+        $stmt = $db->prepare('UPDATE users SET username = ?, birthdate = ?, profile_photo = ? WHERE id = ?');
+        $stmt->execute([$username, $birthdateValue, $photoPath, $user['id']]);
+    } else {
+        $stmt = $db->prepare('UPDATE users SET username = ?, birthdate = ? WHERE id = ?');
+        $stmt->execute([$username, $birthdateValue, $user['id']]);
+    }
+
+    // Update session
+    $_SESSION['user']['username'] = $username;
+    $_SESSION['user']['birthdate'] = $birthdateValue;
+    if ($photoPath) {
+        $_SESSION['user']['profile_photo'] = $photoPath;
+    }
+
+    flash('success', 'Profil mis à jour !');
+    return $response->withHeader('Location', '/profile')->withStatus(302);
 });
 
 // Run app

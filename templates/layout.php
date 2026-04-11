@@ -42,7 +42,7 @@
     <?php if (!empty($user)): ?>
     <!-- Bottom Navigation -->
     <nav class="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-lg border-t border-gray-200 z-40 safe-bottom">
-        <div class="max-w-lg mx-auto flex items-center justify-around py-2 px-4">
+        <div class="max-w-lg mx-auto flex items-center justify-around py-2 px-2">
             <?php
             $currentPath = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
             $navItems = [
@@ -50,6 +50,7 @@
                 ['href' => '/friends', 'icon' => 'users', 'label' => 'Amis'],
                 ['href' => '/projects/create', 'icon' => 'plus', 'label' => 'Nouveau'],
                 ['href' => '/notifications', 'icon' => 'bell', 'label' => 'Notifs'],
+                ['href' => '/profile', 'icon' => 'profile', 'label' => 'Profil'],
             ];
             foreach ($navItems as $item):
                 $isActive = str_starts_with($currentPath, $item['href']);
@@ -70,6 +71,14 @@
                         <span class="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-white text-[10px] flex items-center justify-center font-bold"><?= $notif_count > 9 ? '9+' : $notif_count ?></span>
                         <?php endif; ?>
                     </div>
+                <?php elseif ($item['icon'] === 'profile'): ?>
+                    <?php if (!empty($user['profile_photo'])): ?>
+                    <div class="w-7 h-7 rounded-full overflow-hidden border-2 <?= $isActive ? 'border-primary-500' : 'border-gray-200' ?>">
+                        <img src="<?= htmlspecialchars($user['profile_photo']) ?>" alt="" class="w-full h-full object-cover">
+                    </div>
+                    <?php else: ?>
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                    <?php endif; ?>
                 <?php endif; ?>
                 <span class="<?= $item['icon'] === 'plus' ? 'mt-1' : '' ?>"><?= $item['label'] ?></span>
             </a>

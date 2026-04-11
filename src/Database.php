@@ -137,5 +137,15 @@ class Database
                 FOREIGN KEY (to_user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         ");
+
+        // Add profile columns if missing
+        $cols = $db->query("PRAGMA table_info(users)")->fetchAll();
+        $colNames = array_column($cols, 'name');
+        if (!in_array('birthdate', $colNames)) {
+            $db->exec("ALTER TABLE users ADD COLUMN birthdate TEXT DEFAULT NULL");
+        }
+        if (!in_array('profile_photo', $colNames)) {
+            $db->exec("ALTER TABLE users ADD COLUMN profile_photo TEXT DEFAULT NULL");
+        }
     }
 }

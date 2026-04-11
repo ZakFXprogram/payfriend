@@ -20,16 +20,16 @@
     </div>
 
     <!-- Project Header -->
-    <div class="card p-5 mb-4 bg-gradient-to-br from-primary-500 to-primary-600 text-white border-0">
+    <div class="card p-5 mb-4 bg-gradient-to-br from-slate-700 to-slate-800 text-white border-0">
         <div class="flex items-start justify-between">
             <div>
                 <h1 class="text-xl font-extrabold"><?= htmlspecialchars($project['name']) ?></h1>
                 <?php if ($project['description']): ?>
-                <p class="text-primary-100 text-sm mt-1"><?= htmlspecialchars($project['description']) ?></p>
+                <p class="text-slate-300 text-sm mt-1"><?= htmlspecialchars($project['description']) ?></p>
                 <?php endif; ?>
             </div>
             <?php if ($isAdmin): ?>
-            <a href="/projects/<?= $project['id'] ?>/settings" class="w-9 h-9 bg-white/20 rounded-xl flex items-center justify-center hover:bg-white/30 transition-colors flex-shrink-0">
+            <a href="/projects/<?= $project['id'] ?>/settings" class="w-9 h-9 bg-white/10 rounded-xl flex items-center justify-center hover:bg-white/20 transition-colors flex-shrink-0">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             </a>
             <?php endif; ?>
@@ -38,15 +38,15 @@
         <div class="grid grid-cols-3 gap-4 mt-5">
             <div class="text-center">
                 <p class="text-2xl font-extrabold"><?= number_format($totalExpenses, 2, ',', ' ') ?></p>
-                <p class="text-primary-200 text-xs mt-0.5"><?= $project['currency'] ?> total</p>
+                <p class="text-slate-400 text-xs mt-0.5"><?= $project['currency'] ?> total</p>
             </div>
             <div class="text-center">
                 <p class="text-2xl font-extrabold"><?= count($expenses) ?></p>
-                <p class="text-primary-200 text-xs mt-0.5">dépenses</p>
+                <p class="text-slate-400 text-xs mt-0.5">dépenses</p>
             </div>
             <div class="text-center">
                 <p class="text-2xl font-extrabold"><?= count($members) ?></p>
-                <p class="text-primary-200 text-xs mt-0.5">membres</p>
+                <p class="text-slate-400 text-xs mt-0.5">membres</p>
             </div>
         </div>
     </div>
@@ -113,28 +113,38 @@
     <?php if (!empty($settlements)): ?>
     <div class="card p-4 mb-4">
         <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">💸 Remboursements simplifiés</h3>
-            <button id="filter-my-debts" onclick="toggleMyDebts()" class="text-xs font-semibold px-3 py-1 rounded-full bg-gray-100 text-gray-600 hover:bg-primary-100 hover:text-primary-600 transition-colors">
-                Mes dûs
-            </button>
+            <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+                Remboursements
+            </h3>
+            <div class="flex gap-1.5">
+                <button id="filter-my-dues" onclick="toggleFilter('dues')" class="text-xs font-semibold px-3 py-1 rounded-full bg-gray-100 text-gray-500 hover:bg-emerald-50 hover:text-emerald-600 transition-colors">
+                    Mes dûs
+                </button>
+                <button id="filter-my-debts" onclick="toggleFilter('debts')" class="text-xs font-semibold px-3 py-1 rounded-full bg-gray-100 text-gray-500 hover:bg-red-50 hover:text-red-600 transition-colors">
+                    Mes dettes
+                </button>
+            </div>
         </div>
         <div class="space-y-3" id="settlements-list">
             <?php foreach ($settlements as $i => $s): ?>
             <?php
                 $fromUser = $memberMap[$s['from']] ?? ['username' => '?', 'avatar_color' => '#999'];
                 $toUser = $memberMap[$s['to']] ?? ['username' => '?', 'avatar_color' => '#999'];
+                $isMyDebt = ($s['from'] == $user['id']);
+                $isMyDue = ($s['to'] == $user['id']);
             ?>
-            <div class="settlement-item flex items-center gap-2 p-3 bg-amber-50 rounded-xl border border-amber-100 <?= $i >= 3 ? 'hidden-settlement' : '' ?>"
-                 data-from="<?= $s['from'] ?>" data-to="<?= $s['to'] ?>" style="<?= $i >= 3 ? 'display:none;' : '' ?>">
-                <div class="avatar-sm" style="background-color: <?= $fromUser['avatar_color'] ?>">
+            <div class="settlement-item flex items-center gap-2 p-3 rounded-xl border <?= $isMyDebt ? 'bg-red-50 border-red-100' : ($isMyDue ? 'bg-emerald-50 border-emerald-100' : 'bg-gray-50 border-gray-100') ?> <?= $i >= 5 ? 'hidden-settlement' : '' ?>"
+                 data-from="<?= $s['from'] ?>" data-to="<?= $s['to'] ?>" style="<?= $i >= 5 ? 'display:none;' : '' ?>">
+                <div class="avatar-sm flex-shrink-0" style="background-color: <?= $fromUser['avatar_color'] ?>">
                     <?= strtoupper(mb_substr($fromUser['username'], 0, 1)) ?>
                 </div>
                 <div class="flex-1 min-w-0">
                     <p class="text-sm">
                         <span class="font-bold text-gray-900"><?= htmlspecialchars($fromUser['username']) ?></span>
-                        <span class="text-gray-500">doit</span>
-                        <span class="font-bold text-primary-600"><?= number_format($s['amount'], 2, ',', ' ') ?> €</span>
-                        <span class="text-gray-500">à</span>
+                        <span class="text-gray-400">doit</span>
+                        <span class="font-bold <?= $isMyDebt ? 'text-red-600' : ($isMyDue ? 'text-emerald-600' : 'text-gray-900') ?>"><?= number_format($s['amount'], 2, ',', ' ') ?> €</span>
+                        <span class="text-gray-400">à</span>
                         <span class="font-bold text-gray-900"><?= htmlspecialchars($toUser['username']) ?></span>
                     </p>
                 </div>
@@ -142,7 +152,7 @@
                 <form method="POST" action="/projects/<?= $project['id'] ?>/settle" class="flex-shrink-0">
                     <input type="hidden" name="to_user_id" value="<?= $s['to'] ?>">
                     <input type="hidden" name="amount" value="<?= $s['amount'] ?>">
-                    <button type="submit" onclick="return confirm('Marquer comme remboursé ?')" class="px-3 py-1.5 bg-green-500 text-white text-xs font-semibold rounded-lg hover:bg-green-600 transition-colors">
+                    <button type="submit" onclick="return confirm('Marquer comme remboursé ?')" class="px-3 py-1.5 bg-emerald-500 text-white text-xs font-semibold rounded-lg hover:bg-emerald-600 transition-colors">
                         Régler
                     </button>
                 </form>
@@ -154,17 +164,17 @@
             </div>
             <?php endforeach; ?>
         </div>
-        <?php if (count($settlements) > 3): ?>
-        <button id="show-more-settlements" onclick="toggleAllSettlements()" class="mt-3 w-full py-2 text-sm font-semibold text-primary-600 bg-primary-50 rounded-xl hover:bg-primary-100 transition-colors">
-            Voir plus (<?= count($settlements) - 3 ?> restants)
+        <?php if (count($settlements) > 5): ?>
+        <button id="show-more-settlements" onclick="toggleAllSettlements()" class="mt-3 w-full py-2 text-sm font-semibold text-gray-500 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors">
+            Voir plus (<?= count($settlements) - 5 ?> restants)
         </button>
         <?php endif; ?>
     </div>
     <?php elseif (!empty($expenses)): ?>
     <div class="card p-4 mb-4">
-        <div class="flex items-center gap-3 p-3 bg-green-50 rounded-xl border border-green-100">
-            <span class="text-2xl">✅</span>
-            <p class="text-sm font-medium text-green-700">Tout est équilibré ! Aucun remboursement nécessaire.</p>
+        <div class="flex items-center gap-3 p-3 bg-emerald-50 rounded-xl border border-emerald-100">
+            <svg class="w-6 h-6 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <p class="text-sm font-medium text-emerald-700">Tout est équilibré ! Aucun remboursement nécessaire.</p>
         </div>
     </div>
     <?php endif; ?>
@@ -182,7 +192,9 @@
         <?php if (empty($expenses)): ?>
         <div class="card p-8">
             <div class="empty-state">
-                <div class="text-4xl mb-3">💰</div>
+                <div class="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-8 h-8 text-emerald-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                </div>
                 <p class="font-semibold text-gray-600 mb-1">Aucune dépense</p>
                 <p class="text-sm text-gray-400">Ajoute la première dépense du projet</p>
             </div>
@@ -237,45 +249,59 @@ function toggleAllSettlements() {
         el.style.display = allVisible ? 'flex' : 'none';
     });
     const btn = document.getElementById('show-more-settlements');
-    if (btn) btn.textContent = allVisible ? 'Voir moins' : 'Voir plus (<?= count($settlements) - 3 ?> restants)';
+    if (btn) btn.textContent = allVisible ? 'Voir moins' : 'Voir plus (<?= count($settlements) - 5 ?> restants)';
 }
 
-// Filter "Mes dûs"
-let myDebtsActive = false;
+// Filter "Mes dûs" / "Mes dettes"
+let activeFilter = null;
 const currentUserId = <?= json_encode($user['id']) ?>;
-function toggleMyDebts() {
-    myDebtsActive = !myDebtsActive;
-    const btn = document.getElementById('filter-my-debts');
-    const items = document.querySelectorAll('.settlement-item');
 
-    if (myDebtsActive) {
-        btn.classList.add('bg-primary-500', 'text-white');
-        btn.classList.remove('bg-gray-100', 'text-gray-600');
-        items.forEach(el => {
-            const from = el.dataset.from;
-            const to = el.dataset.to;
-            if (from == currentUserId || to == currentUserId) {
-                el.style.display = 'flex';
-                el.classList.remove('hidden-settlement');
-            } else {
-                el.style.display = 'none';
-            }
-        });
-        const showMore = document.getElementById('show-more-settlements');
-        if (showMore) showMore.style.display = 'none';
-    } else {
-        btn.classList.remove('bg-primary-500', 'text-white');
-        btn.classList.add('bg-gray-100', 'text-gray-600');
+function toggleFilter(type) {
+    const duesBtn = document.getElementById('filter-my-dues');
+    const debtsBtn = document.getElementById('filter-my-debts');
+    const items = document.querySelectorAll('.settlement-item');
+    const showMore = document.getElementById('show-more-settlements');
+
+    if (activeFilter === type) {
+        // Deactivate
+        activeFilter = null;
+        duesBtn.classList.remove('bg-emerald-500', 'text-white');
+        duesBtn.classList.add('bg-gray-100', 'text-gray-500');
+        debtsBtn.classList.remove('bg-red-500', 'text-white');
+        debtsBtn.classList.add('bg-gray-100', 'text-gray-500');
         items.forEach((el, i) => {
-            if (i < 3) {
+            if (i < 5) {
                 el.style.display = 'flex';
             } else {
                 el.style.display = allVisible ? 'flex' : 'none';
                 el.classList.add('hidden-settlement');
             }
         });
-        const showMore = document.getElementById('show-more-settlements');
         if (showMore) showMore.style.display = 'block';
+    } else {
+        activeFilter = type;
+        // Reset both buttons
+        duesBtn.classList.remove('bg-emerald-500', 'text-white');
+        duesBtn.classList.add('bg-gray-100', 'text-gray-500');
+        debtsBtn.classList.remove('bg-red-500', 'text-white');
+        debtsBtn.classList.add('bg-gray-100', 'text-gray-500');
+
+        if (type === 'dues') {
+            duesBtn.classList.remove('bg-gray-100', 'text-gray-500');
+            duesBtn.classList.add('bg-emerald-500', 'text-white');
+            items.forEach(el => {
+                el.style.display = (el.dataset.to == currentUserId) ? 'flex' : 'none';
+                el.classList.remove('hidden-settlement');
+            });
+        } else {
+            debtsBtn.classList.remove('bg-gray-100', 'text-gray-500');
+            debtsBtn.classList.add('bg-red-500', 'text-white');
+            items.forEach(el => {
+                el.style.display = (el.dataset.from == currentUserId) ? 'flex' : 'none';
+                el.classList.remove('hidden-settlement');
+            });
+        }
+        if (showMore) showMore.style.display = 'none';
     }
 }
 
