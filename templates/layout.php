@@ -42,7 +42,7 @@
     <?php if (!empty($user)): ?>
     <!-- Bottom Navigation -->
     <nav class="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-lg border-t border-gray-200 z-40 safe-bottom">
-        <div class="max-w-lg mx-auto flex items-center justify-around py-2 px-2">
+        <div class="max-w-lg mx-auto flex items-center justify-around py-2 px-4">
             <?php
             $currentPath = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
             $navItems = [

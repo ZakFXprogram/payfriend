@@ -6,8 +6,8 @@
     </a>
 
     <div class="mb-6">
-        <div class="w-14 h-14 bg-slate-100 rounded-2xl flex items-center justify-center mb-4">
-            <svg class="w-7 h-7 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+        <div class="w-14 h-14 bg-primary-100 rounded-2xl flex items-center justify-center mb-4">
+            <span class="text-2xl">✏️</span>
         </div>
         <h1 class="page-title">Modifier la dépense</h1>
         <p class="text-gray-500 mt-1 text-sm">Projet : <?= htmlspecialchars($project['name']) ?></p>
@@ -61,8 +61,8 @@
             </div>
         </div>
 
-        <div id="split-preview" class="p-4 bg-emerald-50 rounded-xl border border-emerald-100">
-            <p class="text-sm text-emerald-700">
+        <div id="split-preview" class="p-4 bg-primary-50 rounded-xl border border-primary-100">
+            <p class="text-sm text-primary-700">
                 <span class="font-semibold">Aperçu :</span>
                 La dépense sera divisée entre <span id="preview-count"><?= count($splitUserIds) ?></span> personne(s)
                 → <span id="preview-amount" class="font-bold">0,00 €</span> chacun
